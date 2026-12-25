@@ -61,6 +61,97 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Layer-1 boot smoke test: CI previously never booted a server, so boot-path
+  # breaks (bad mod init, missing runtime deps) passed CI and only failed in
+  # production. Boots the built Fabric jar on a real headless 26.4.1 server and
+  # requires a clean 'Done (' line.
+  fabric-boot-smoke:
+    name: Fabric boot smoke test (MC 26.4.1)
+    needs: checks
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-smoke-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Download built jars
+        uses: actions/download-artifact@v4
+        with:
+          name: jars
+          path: jars
+
+      - name: Download pinned Fabric server and fabric-api
+        shell: bash
+        run: |
+          set -euo pipefail
+          prop() { grep -E "^$1" gradle.properties | sed -E "s/^$1\s*=\s*//" | tr -d '[:space:]'; }
+          MC_VERSION=$(prop minecraft_version)
+          LOADER_VERSION=$(prop loader_version)
+          API_VERSION=$(prop fabric_api_version)
+          INSTALLER=$(curl -fsSL https://meta.fabricmc.net/v2/versions/installer | jq -r '.[0].version')
+
+          mkdir -p server/mods
+          curl -fsSL -o server/server.jar \
+            "https://meta.fabricmc.net/v2/versions/loader/${MC_VERSION}/${LOADER_VERSION}/${INSTALLER}/server/jar"
+
+          # The mod hard-depends on fabric-api; use the exact version the build
+          # compiles against, falling back to the newest release for this MC version.
+          API_URL=$(curl -fsSL \
+            "https://api.modrinth.com/v2/project/fabric-api/version?game_versions=%5B%22${MC_VERSION}%22%5D&loaders=%5B%22fabric%22%5D" \
+            | jq -r --arg v "${API_VERSION}" 'if (map(select(.version_number == $v)) | length) > 0 then (map(select(.version_number == $v))[0].files | map(select(.primary)) | .[0].url) else (.[0].files | map(select(.primary)) | .[0].url) end')
+          curl -fsSL -o server/mods/fabric-api.jar "${API_URL}"
+
+          # Artifact-internal layout is an upload implementation detail; pick the
+          # Fabric mod jar wherever it landed.
+          MOD_JARS=$(find jars -type f -name '*.jar' ! -name '*-sources*' || true)
+          if [ -z "${MOD_JARS}" ]; then
+            echo "::error::No Fabric mod jar found in the jars artifact"
+            find jars -type f -print
+            exit 1
+          fi
+          echo "${MOD_JARS}"
+          echo "${MOD_JARS}" | xargs -I{} cp {} server/mods/
+          ls -la server server/mods
+
+      - name: Prepare server
+        run: |
+          echo "eula=true" > server/eula.txt
+          cat > server/server.properties <<'EOF'
+          online-mode=false
+          level-type=minecraft\:flat
+          generator-settings={"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains","features":true,"lakes":false}
+          view-distance=4
+          simulation-distance=4
+          spawn-protection=0
+          sync-chunk-writes=false
+          EOF
+
+      - name: Boot server
+        working-directory: server
+        run: timeout 300 java -Xmx2G -jar server.jar nogui > boot.log 2>&1 || true
+
+      - name: Verify clean boot
+        run: |
+          set -euo pipefail
+          if ! grep -q "Done (" server/boot.log; then
+            echo "::error::Fabric server did not reach 'Done (' — boot failed"
+            tail -80 server/boot.log
+            exit 1
+          fi
+          if grep -E '/(ERROR|FATAL)\]:' server/boot.log; then
+            echo "::error::Fabric server logged ERROR/FATAL lines during boot"
+            exit 1
+          fi
+          echo "Boot smoke test passed:"
+          grep "Done (" server/boot.log
+
   release:
     name: Release
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
