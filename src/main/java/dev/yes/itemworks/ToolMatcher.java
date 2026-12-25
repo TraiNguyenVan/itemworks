@@ -36,8 +36,8 @@ public final class ToolMatcher {
 
     public boolean matches(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
-        // 26.3 dropped ItemStack.is(Item) in favour of a Predicate<Holder<Item>> overload, so an
-        // identity check on the resolved item is the direct equivalent.
+        // Minecraft 26.x dropped ItemStack.is(Item) in favour of a Predicate<Holder<Item>> overload, so
+        // an identity check on the resolved item is the direct equivalent.
         return stack.getItem() == item && marker.equals(markerOf(stack));
     }
 
