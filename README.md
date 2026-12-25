@@ -277,8 +277,8 @@ because a 3x3 costs 9 and breaking through would destroy it outright.
 ```
 
 Requires a JDK 25 toolchain, matching the server. `gradle.properties` pins the
-rest of the toolchain: `minecraft_version=26.3`, `loader_version=0.19.5`,
-`loom_version=1.18.1`, `fabric_api_version=0.161.0+26.3`, and
+rest of the toolchain: `minecraft_version=26.4.1`, `loader_version=0.20.1`,
+`loom_version=1.20.2`, `fabric_api_version=0.170.1+26.4.1`, and
 `options.release = 25` in `build.gradle`. These must track the server version or
 the mod will not load.
 

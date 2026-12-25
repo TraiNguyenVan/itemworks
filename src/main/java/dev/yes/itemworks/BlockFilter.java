@@ -69,7 +69,7 @@ public final class BlockFilter {
     public boolean matches(BlockState state) {
         if (blocks.contains(state.getBlock())) return true;
         for (TagKey<Block> tag : tags) {
-            // 26.3 has no single-argument is(TagKey) overload; the predicate variant is the only one.
+            // Minecraft 26.x has no single-argument is(TagKey) overload; the predicate variant is the only one.
             if (state.is(tag, candidate -> true)) return true;
         }
         return false;
